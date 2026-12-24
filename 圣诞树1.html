@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <title>3D 星河生长圣诞树</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background-color: #03050c; /* 深空蓝底色 */
+            font-family: 'Times New Roman', serif;
+            color: white;
+        }
+        #text-container {
+            position: absolute;
+            bottom: 10%;
+            width: 100%;
+            text-align: center;
+            pointer-events: none;
+            z-index: 10;
+        }
+        #text-container h1 {
+            font-size: 20px;
+            margin: 0;
+            letter-spacing: 5px;
+            font-weight: normal;
+            opacity: 0;
+            transition: opacity 3s ease-in-out; /* 树长成后文字缓慢浮现 */
+        }
+    </style>
+    <!-- 引入 Three.js 3D 引擎 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+    <div id="text-container">
+        <h1>MERRY CHRISTMAS</h1>
+    </div>
+
+    <script>
+        // 1. 初始化 3D 场景
+        const scene = new THREE.Scene();
+        // 添加一点雾气，增加纵深感
+        scene.fog = new THREE.FogExp2(0x03050c, 0.02);
+
+        const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(0, 5, 28);
+        camera.lookAt(0, 5, 0);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(window.devicePixelRatio);
+        document.body.appendChild(renderer.domElement);
+
+        // 2. 背景星空 (随机分布的星星)
+        const bgStarsGeo = new THREE.BufferGeometry();
+        const bgStarsCount = 800;
+        const bgStarsPos = new Float32Array(bgStarsCount * 3);
+        for (let i = 0; i < bgStarsCount * 3; i += 3) {
+            bgStarsPos[i] = (Math.random() - 0.5) * 100;
+            bgStarsPos[i+1] = (Math.random() - 0.5) * 100;
+            bgStarsPos[i+2] = (Math.random() - 0.5) * 100 - 20;
+        }
+        bgStarsGeo.setAttribute('position', new THREE.BufferAttribute(bgStarsPos, 3));
+        const bgStarsMat = new THREE.PointsMaterial({ color: 0xffffff, size: 0.15, transparent: true, opacity: 0.6 });
+        const bgStars = new THREE.Points(bgStarsGeo, bgStarsMat);
+        scene.add(bgStars);
+
+        // 3. 生成树的几何数据
+        const treeGroup = new THREE.Group();
+        scene.add(treeGroup);
+
+        const maxTreeHeight = 20;
+        const baseRadius = 8;
+
+        // 存储所有的点，稍后按 Y 轴高度排序，用于实现“从下往上生长”
+        let allPointsData = [];
+
+        // A. 树的星尘主体 (青白色为主，少量粉色点缀)
+        const mainParticlesCount = 15000;
+        for (let i = 0; i < mainParticlesCount; i++) {
+            // 高度 y 从 -10 到 10
+            let y = Math.random() * maxTreeHeight - 10;
+            // 半径随高度减小
+            let r = (10 - y) * 0.4;
+            // 让点随机散开，形成星云感
+            r = r * (0.5 + Math.random() * 0.6);
+
+            let theta = Math.random() * Math.PI * 2;
+            let x = Math.cos(theta) * r;
+            let z = Math.sin(theta) * r;
+
+            // 颜色
+            let color = new THREE.Color();
+            if (Math.random() < 0.05) {
+                color.setHex(0xffb6c1); // 5% 的概率是粉色星光
+            } else {
+                // 蓝白色渐变
+                color.setHSL(0.55, 0.8, 0.5 + Math.random() * 0.5);
+            }
+
+            allPointsData.push({ x, y, z, color });
+        }
+
+        // B. 螺旋环绕光带 (线条感更强)
+        const spiralLinesCount = 6000;
+        for (let i = 0; i < spiralLinesCount; i++) {
+            let y = Math.random() * maxTreeHeight - 10;
+            let r = (10 - y) * 0.45;
+            // 螺旋角度，随高度增加
+            let theta = y * 1.5;
+
+            // 极小的散落，让线看起来像光带
+            let x = Math.cos(theta) * r + (Math.random() - 0.5) * 0.2;
+            let z = Math.sin(theta) * r + (Math.random() - 0.5) * 0.2;
+
+            let color = new THREE.Color(0x88ffff); // 亮青色
+
+            allPointsData.push({ x, y, z, color });
+        }
+
+        // C. 底部涟漪
+        for (let i = 0; i < 3000; i++) {
+            let y = -10 + Math.random() * 0.5;
+            let r = 8 + Math.random() * 4; // 半径比树底大
+            let theta = Math.random() * Math.PI * 2;
+            let x = Math.cos(theta) * r;
+            let z = Math.sin(theta) * r;
+
+            // 越往外颜色越暗
+            let alpha = 1 - ((r - 8) / 4);
+            let color = new THREE.Color(0x3366ff).multiplyScalar(alpha);
+
+            allPointsData.push({ x, y, z, color });
+        }
+
+        // 最关键的一步：按照 Y 坐标从低到高排序
+        allPointsData.sort((a, b) => a.y - b.y);
+
+        // 4. 将排序后的数据填入 BufferGeometry
+        const treeGeo = new THREE.BufferGeometry();
+        const positions = new Float32Array(allPointsData.length * 3);
+        const colors = new Float32Array(allPointsData.length * 3);
+
+        for (let i = 0; i < allPointsData.length; i++) {
+            positions[i * 3] = allPointsData[i].x;
+            positions[i * 3 + 1] = allPointsData[i].y;
+            positions[i * 3 + 2] = allPointsData[i].z;
+
+            colors[i * 3] = allPointsData[i].color.r;
+            colors[i * 3 + 1] = allPointsData[i].color.g;
+            colors[i * 3 + 2] = allPointsData[i].color.b;
+        }
+
+        treeGeo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        treeGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+        // 材质：使用 AdditiveBlending 让光点叠加变亮
+        const treeMat = new THREE.PointsMaterial({
+            size: 0.12,
+            vertexColors: true,
+            transparent: true,
+            opacity: 0.9,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+            sizeAttenuation: true
+        });
+
+        const treeParticles = new THREE.Points(treeGeo, treeMat);
+        // 初始时，设置绘制数量为 0，即隐藏
+        treeGeo.setDrawRange(0, 0);
+        treeGroup.add(treeParticles);
+
+        // 5. 树顶的十字星芒
+        const starGroup = new THREE.Group();
+        starGroup.position.set(0, 10.5, 0);
+
+        // 画十字星芒的贴图（用Canvas画一个渐变发光点）
+        const canvas = document.createElement('canvas');
+        canvas.width = 128;
+        canvas.height = 128;
+        const ctx = canvas.getContext('2d');
+        const gradient = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+        gradient.addColorStop(0, 'rgba(255,255,255,1)');
+        gradient.addColorStop(0.2, 'rgba(150,255,255,0.8)');
+        gradient.addColorStop(0.5, 'rgba(0,150,255,0.2)');
+        gradient.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = gradient;
+        ctx.fillRect(0, 0, 128, 128);
+
+        // 画十字线
+        ctx.strokeStyle = 'rgba(255,255,255,0.8)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(64, 10); ctx.lineTo(64, 118);
+        ctx.moveTo(10, 64); ctx.lineTo(118, 64);
+        ctx.stroke();
+
+        const starTexture = new THREE.CanvasTexture(canvas);
+        const starMaterial = new THREE.SpriteMaterial({ map: starTexture, blending: THREE.AdditiveBlending, depthTest: false });
+        const starSprite = new THREE.Sprite(starMaterial);
+        starSprite.scale.set(6, 6, 1);
+        starSprite.material.opacity = 0; // 初始隐藏
+        starGroup.add(starSprite);
+        treeGroup.add(starGroup);
+
+        // 6. 交互：鼠标移动控制轻微旋转
+        let mouseX = 0;
+        let mouseY = 0;
+        let targetRotationX = 0;
+        let targetRotationY = 0;
+        let currentRotationX = 0;
+        let currentRotationY = 0;
+
+        document.addEventListener('mousemove', (e) => {
+            mouseX = (e.clientX / window.innerWidth) * 2 - 1;
+            mouseY = -(e.clientY / window.innerHeight) * 2 + 1;
+
+            targetRotationY = mouseX * Math.PI * 0.3;
+            targetRotationX = mouseY * Math.PI * 0.2;
+        });
+
+        // 7. 动画渲染循环
+        let growthProgress = 0; // 生长进度 0 到 1
+        let time = 0;
+        const clock = new THREE.Clock();
+        const totalPoints = allPointsData.length;
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            const delta = clock.getDelta();
+            time += delta;
+
+            // --- 核心：生长逻辑 ---
+            if (growthProgress < 1) {
+                // 控制生长速度
+                growthProgress += delta * 0.15;
+                if (growthProgress > 1) growthProgress = 1;
+
+                // 计算当前需要绘制的点的数量
+                const drawCount = Math.floor(totalPoints * growthProgress);
+                treeGeo.setDrawRange(0, drawCount);
+            } else {
+                // 长满之后，让树顶的星星出现并闪烁
+                starSprite.material.opacity = Math.min(1, starSprite.material.opacity + delta);
+                const pulse = Math.sin(time * 5) * 0.1 + 1;
+                starSprite.scale.set(6 * pulse, 6 * pulse, 1);
+
+                // 文字浮现
+                document.getElementById('text-container').querySelector('h1').style.opacity = 1;
+            }
+
+            // --- 动态旋转 ---
+            // 树的自动旋转（速度会随着生长慢慢变快，产生旋转生成的感觉）
+            const autoRotateSpeed = 0.2 + growthProgress * 0.5;
+            treeGroup.rotation.y += delta * autoRotateSpeed;
+
+            // 鼠标交互旋转（平滑插值）
+            currentRotationX += (targetRotationX - currentRotationX) * 0.05;
+            currentRotationY += (targetRotationY - currentRotationY) * 0.05;
+
+            // 叠加鼠标旋转
+            treeGroup.rotation.x = currentRotationX;
+
+            // 让星空背景缓慢自转
+            bgStars.rotation.y -= delta * 0.02;
+
+            renderer.render(scene, camera);
+        }
+
+        // 窗口大小适配
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+        // 启动动画
+        animate();
+    </script>
+</body>
+</html>
